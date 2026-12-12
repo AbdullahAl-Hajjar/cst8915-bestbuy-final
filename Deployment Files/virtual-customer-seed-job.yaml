@@ -1,0 +1,38 @@
+# Places a fixed batch of orders through the real order path (order-service -> Service Bus ->
+# makeline-service -> Cosmos DB -> Data Explorer) to build the analytics dataset quickly.
+# The pod's last log line ("DONE: N of N orders accepted, accepted revenue $X CAD") is the
+# ground truth the analytics result is checked against.
+#   kubectl apply -f virtual-customer-seed-job.yaml
+#   kubectl -n bestbuy logs job/virtual-customer-seed --tail=1
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: virtual-customer-seed
+  namespace: bestbuy
+spec:
+  backoffLimit: 0
+  template:
+    spec:
+      restartPolicy: Never
+      nodeSelector:
+        "kubernetes.io/os": linux
+      containers:
+        - name: virtual-customer
+          image: alha0086/bestbuy-virtual-customer:latest
+          imagePullPolicy: Always
+          env:
+            - name: ORDER_SERVICE_URL
+              value: "http://order-service:3000/"
+            - name: PRODUCT_SERVICE_URL
+              value: "http://product-service:3002/"
+            - name: MAX_ORDERS
+              value: "500"
+            - name: ORDERS_PER_HOUR
+              value: "7200" # one order every 0.5 s
+          resources:
+            requests:
+              cpu: 5m
+              memory: 8Mi
+            limits:
+              cpu: 100m
+              memory: 64Mi

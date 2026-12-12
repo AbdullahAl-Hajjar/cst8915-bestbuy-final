@@ -1,0 +1,11 @@
+# Never commit real credentials: the Secret is created from Azure by setup/create-k8s-secrets.sh
+secrets.yaml
+*secret*.yaml
+!secrets.example.yaml
+*.kubeconfig
+kubeconfig*
+.env
+
+# Local working files
+__pycache__/
+analytics/.before-seed.json

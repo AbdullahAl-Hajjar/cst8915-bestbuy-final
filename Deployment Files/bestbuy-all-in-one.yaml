@@ -1,0 +1,436 @@
+# Best Buy cloud-native store: all application components in the "bestbuy" namespace.
+# Apply in this order:
+#   kubectl apply -f namespace.yaml
+#   kubectl apply -f config-maps.yaml
+#   (create the bestbuy-secrets Secret, see secrets.example.yaml)
+#   kubectl apply -f bestbuy-all-in-one.yaml
+# The message broker (Azure Service Bus) and the database (Azure Cosmos DB) are Azure managed
+# services, so no RabbitMQ or MongoDB StatefulSets run in the cluster.
+# Images are tagged :latest here; each GitHub Actions run then pins its deployment to the commit SHA.
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: order-service
+  namespace: bestbuy
+  labels:
+    app: order-service
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: order-service
+  template:
+    metadata:
+      labels:
+        app: order-service
+    spec:
+      nodeSelector:
+        "kubernetes.io/os": linux
+      containers:
+        - name: order-service
+          image: alha0086/bestbuy-order-service:latest
+          imagePullPolicy: Always
+          ports:
+            - containerPort: 3000
+          env:
+            - name: FASTIFY_ADDRESS
+              value: "0.0.0.0"
+            # AMQP 1.0 over TLS to the Service Bus namespace, signed in with the
+            # queue's Send-only SAS policy
+            - name: ORDER_QUEUE_HOSTNAME
+              valueFrom:
+                configMapKeyRef:
+                  name: bestbuy-config
+                  key: SERVICEBUS_HOSTNAME
+            - name: ORDER_QUEUE_PORT
+              value: "5671"
+            - name: ORDER_QUEUE_TRANSPORT
+              value: "tls"
+            - name: ORDER_QUEUE_NAME
+              valueFrom:
+                configMapKeyRef:
+                  name: bestbuy-config
+                  key: ORDER_QUEUE_NAME
+            - name: ORDER_QUEUE_USERNAME
+              valueFrom:
+                configMapKeyRef:
+                  name: bestbuy-config
+                  key: SERVICEBUS_SENDER_POLICY
+            - name: ORDER_QUEUE_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: bestbuy-secrets
+                  key: SERVICEBUS_SENDER_KEY
+          resources:
+            requests:
+              cpu: 10m
+              memory: 64Mi
+            limits:
+              cpu: 250m
+              memory: 256Mi
+          startupProbe:
+            httpGet:
+              path: /health
+              port: 3000
+            failureThreshold: 10
+            initialDelaySeconds: 5
+            periodSeconds: 5
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 3000
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 3000
+            failureThreshold: 5
+            periodSeconds: 10
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: order-service
+  namespace: bestbuy
+spec:
+  type: ClusterIP
+  ports:
+    - name: http
+      port: 3000
+      targetPort: 3000
+  selector:
+    app: order-service
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: makeline-service
+  namespace: bestbuy
+  labels:
+    app: makeline-service
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: makeline-service
+  template:
+    metadata:
+      labels:
+        app: makeline-service
+    spec:
+      nodeSelector:
+        "kubernetes.io/os": linux
+      containers:
+        - name: makeline-service
+          image: alha0086/bestbuy-makeline-service:latest
+          imagePullPolicy: Always
+          ports:
+            - containerPort: 3001
+          env:
+            # Service Bus queue, read with the queue's Listen-only SAS policy
+            - name: ORDER_QUEUE_URI
+              valueFrom:
+                configMapKeyRef:
+                  name: bestbuy-config
+                  key: SERVICEBUS_AMQP_URI
+            - name: ORDER_QUEUE_NAME
+              valueFrom:
+                configMapKeyRef:
+                  name: bestbuy-config
+                  key: ORDER_QUEUE_NAME
+            - name: ORDER_QUEUE_USERNAME
+              valueFrom:
+                configMapKeyRef:
+                  name: bestbuy-config
+                  key: SERVICEBUS_LISTENER_POLICY
+            - name: ORDER_QUEUE_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: bestbuy-secrets
+                  key: SERVICEBUS_LISTENER_KEY
+            # Azure Cosmos DB for NoSQL
+            - name: ORDER_DB_API
+              value: "cosmosdbsql"
+            - name: ORDER_DB_URI
+              valueFrom:
+                configMapKeyRef:
+                  name: bestbuy-config
+                  key: COSMOS_ENDPOINT
+            - name: ORDER_DB_NAME
+              valueFrom:
+                configMapKeyRef:
+                  name: bestbuy-config
+                  key: COSMOS_DATABASE
+            - name: ORDER_DB_CONTAINER_NAME
+              valueFrom:
+                configMapKeyRef:
+                  name: bestbuy-config
+                  key: COSMOS_CONTAINER
+            - name: ORDER_DB_PARTITION_KEY
+              valueFrom:
+                configMapKeyRef:
+                  name: bestbuy-config
+                  key: COSMOS_PARTITION_KEY
+            - name: ORDER_DB_PARTITION_VALUE
+              valueFrom:
+                configMapKeyRef:
+                  name: bestbuy-config
+                  key: STORE_ID
+            - name: ORDER_DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: bestbuy-secrets
+                  key: COSMOS_KEY
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              cpu: 250m
+              memory: 128Mi
+          startupProbe:
+            httpGet:
+              path: /health
+              port: 3001
+            failureThreshold: 10
+            periodSeconds: 5
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 3001
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 3001
+            failureThreshold: 5
+            periodSeconds: 10
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: makeline-service
+  namespace: bestbuy
+spec:
+  type: ClusterIP
+  ports:
+    - name: http
+      port: 3001
+      targetPort: 3001
+  selector:
+    app: makeline-service
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: product-service
+  namespace: bestbuy
+  labels:
+    app: product-service
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: product-service
+  template:
+    metadata:
+      labels:
+        app: product-service
+    spec:
+      nodeSelector:
+        "kubernetes.io/os": linux
+      containers:
+        - name: product-service
+          image: alha0086/bestbuy-product-service:latest
+          imagePullPolicy: Always
+          ports:
+            - containerPort: 3002
+          resources:
+            requests:
+              cpu: 5m
+              memory: 16Mi
+            limits:
+              cpu: 200m
+              memory: 128Mi
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 3002
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 3002
+            failureThreshold: 5
+            periodSeconds: 10
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: product-service
+  namespace: bestbuy
+spec:
+  type: ClusterIP
+  ports:
+    - name: http
+      port: 3002
+      targetPort: 3002
+  selector:
+    app: product-service
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: store-front
+  namespace: bestbuy
+  labels:
+    app: store-front
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: store-front
+  template:
+    metadata:
+      labels:
+        app: store-front
+    spec:
+      nodeSelector:
+        "kubernetes.io/os": linux
+      containers:
+        - name: store-front
+          image: alha0086/bestbuy-store-front:latest
+          imagePullPolicy: Always
+          ports:
+            - containerPort: 8080
+          resources:
+            requests:
+              cpu: 5m
+              memory: 32Mi
+            limits:
+              cpu: 250m
+              memory: 128Mi
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8080
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8080
+            failureThreshold: 5
+            periodSeconds: 10
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: store-front
+  namespace: bestbuy
+spec:
+  type: LoadBalancer
+  ports:
+    - port: 80
+      targetPort: 8080
+  selector:
+    app: store-front
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: store-admin
+  namespace: bestbuy
+  labels:
+    app: store-admin
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: store-admin
+  template:
+    metadata:
+      labels:
+        app: store-admin
+    spec:
+      nodeSelector:
+        "kubernetes.io/os": linux
+      containers:
+        - name: store-admin
+          image: alha0086/bestbuy-store-admin:latest
+          imagePullPolicy: Always
+          ports:
+            - containerPort: 8081
+          resources:
+            requests:
+              cpu: 5m
+              memory: 32Mi
+            limits:
+              cpu: 250m
+              memory: 128Mi
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8081
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8081
+            failureThreshold: 5
+            periodSeconds: 10
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: store-admin
+  namespace: bestbuy
+spec:
+  type: LoadBalancer
+  ports:
+    - port: 80
+      targetPort: 8081
+  selector:
+    app: store-admin
+---
+# Simulated customers at the target workload: 14 orders an hour is about 10,000 orders a month.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: virtual-customer
+  namespace: bestbuy
+  labels:
+    app: virtual-customer
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: virtual-customer
+  template:
+    metadata:
+      labels:
+        app: virtual-customer
+    spec:
+      nodeSelector:
+        "kubernetes.io/os": linux
+      containers:
+        - name: virtual-customer
+          image: alha0086/bestbuy-virtual-customer:latest
+          imagePullPolicy: Always
+          env:
+            - name: ORDER_SERVICE_URL
+              value: "http://order-service:3000/"
+            - name: PRODUCT_SERVICE_URL
+              value: "http://product-service:3002/"
+            - name: ORDERS_PER_HOUR
+              valueFrom:
+                configMapKeyRef:
+                  name: bestbuy-config
+                  key: VIRTUAL_CUSTOMER_ORDERS_PER_HOUR
+          resources:
+            requests:
+              cpu: 1m
+              memory: 8Mi
+            limits:
+              cpu: 50m
+              memory: 64Mi

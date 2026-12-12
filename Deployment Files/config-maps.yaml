@@ -1,0 +1,22 @@
+# Non-secret configuration shared by the Best Buy services.
+# Keys and passwords are in the bestbuy-secrets Secret (see secrets.example.yaml).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: bestbuy-config
+  namespace: bestbuy
+data:
+  # Azure Service Bus (Basic tier), queue "orders"
+  SERVICEBUS_HOSTNAME: "bestbuy-sb-fg1zt.servicebus.windows.net"
+  SERVICEBUS_AMQP_URI: "amqps://bestbuy-sb-fg1zt.servicebus.windows.net"
+  ORDER_QUEUE_NAME: "orders"
+  SERVICEBUS_SENDER_POLICY: "order-sender"
+  SERVICEBUS_LISTENER_POLICY: "makeline-listener"
+  # Azure Cosmos DB for NoSQL (serverless), database orderdb, container orders
+  COSMOS_ENDPOINT: "https://bestbuy-orders-fg1zt.documents.azure.com:443/"
+  COSMOS_DATABASE: "orderdb"
+  COSMOS_CONTAINER: "orders"
+  COSMOS_PARTITION_KEY: "storeId"
+  STORE_ID: "bestbuy-ottawa"
+  # Simulated demand: 14 orders/hour is about 10,000 orders/month
+  VIRTUAL_CUSTOMER_ORDERS_PER_HOUR: "14"

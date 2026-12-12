@@ -1,0 +1,34 @@
+# Moves new orders from the Service Bus queue into Cosmos DB every minute.
+# makeline-service only reads the queue when its /order/fetch endpoint is called (the starter
+# relied on the employee portal being open). This CronJob makes sure every order is persisted,
+# and therefore reaches the analytics database, even when no employee has the portal open.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: order-intake
+  namespace: bestbuy
+spec:
+  schedule: "* * * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      activeDeadlineSeconds: 50
+      template:
+        spec:
+          restartPolicy: Never
+          nodeSelector:
+            "kubernetes.io/os": linux
+          containers:
+            - name: fetch
+              image: curlimages/curl:8.11.1
+              args: ["-sS", "-o", "/dev/null", "-w", "makeline /order/fetch -> HTTP %{http_code}\n", "--fail", "http://makeline-service:3001/order/fetch"]
+              resources:
+                requests:
+                  cpu: 1m
+                  memory: 8Mi
+                limits:
+                  cpu: 50m
+                  memory: 32Mi
