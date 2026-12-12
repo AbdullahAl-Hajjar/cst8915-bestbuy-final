@@ -1,0 +1,10 @@
+Cosmos DB : 1003 orders, 3013 units, $1,753,369.87
+Data Expl.: 1003 orders, 3013 units, $1,753,369.87
+[PASS] order count matches: 1003 vs 1003
+[PASS] units match: 3013 vs 3013
+[PASS] revenue matches to the cent: $1,753,369.87 vs $1,753,369.87
+[PASS] revenue matches for every product: 10 products compared
+[PASS] each order counted once: 1005 raw change-feed rows -> 1003 orders
+[PASS] every line uses the catalog price: 0 lines differ
+[PASS] Service Bus queue drained: 0 active messages left
+ALL CHECKS PASSED

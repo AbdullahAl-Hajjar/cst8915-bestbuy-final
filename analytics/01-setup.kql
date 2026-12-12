@@ -1,0 +1,57 @@
+// Azure Data Explorer setup for the Best Buy order analytics (database: bestbuy).
+// Run each command separately in the ADX web UI (Query tab) or with `az kusto` / Kusto CLI.
+
+// 1. Raw table filled by the Cosmos DB data connection (change feed of orderdb/orders).
+//    Every create and every update of an order document arrives as a new row,
+//    so a completed order appears twice: once as Pending and once as Complete.
+.create-merge table Orders (
+    id: string,
+    orderId: string,
+    customerId: string,
+    storeId: string,
+    status: int,
+    createdAt: datetime,
+    completedAt: datetime,
+    items: dynamic,
+    _ts: long
+)
+
+// 2. JSON mapping from the Cosmos DB document to the table columns.
+.create-or-alter table Orders ingestion json mapping "OrdersMapping"
+```
+[
+  {"column": "id",          "path": "$.id"},
+  {"column": "orderId",     "path": "$.orderId"},
+  {"column": "customerId",  "path": "$.customerId"},
+  {"column": "storeId",     "path": "$.storeId"},
+  {"column": "status",      "path": "$.status"},
+  {"column": "createdAt",   "path": "$.createdAt"},
+  {"column": "completedAt", "path": "$.completedAt"},
+  {"column": "items",       "path": "$.items"},
+  {"column": "_ts",         "path": "$._ts"}
+]
+```
+
+// 2b. Ingest within about 30 seconds instead of the 5-minute default batching window.
+.alter table Orders policy ingestionbatching '{"MaximumBatchingTimeSpan":"00:00:30","MaximumNumberOfItems":500,"MaximumRawDataSizeMB":1024}'
+
+// 3. Latest version of each order (removes the duplicate rows caused by updates).
+.create-or-alter function with (docstring = "Latest version of every order") LatestOrders() {
+    Orders
+    | summarize arg_max(_ts, *) by orderId
+}
+
+// 4. One row per order line, with the line revenue.
+.create-or-alter function with (docstring = "Order lines with revenue") OrderLines() {
+    LatestOrders()
+    | mv-expand item = items
+    | project orderId, createdAt, status,
+              productId = toint(item.productId),
+              quantity  = toint(item.quantity),
+              price     = todouble(item.price),
+              revenue   = toint(item.quantity) * todouble(item.price)
+}
+
+// 5. Product reference table. setup/load_products.py replaces its contents with the live
+//    catalog from product-service (category = text before the first ':' in the description).
+.create-merge table Products (id: int, name: string, category: string, price: real)

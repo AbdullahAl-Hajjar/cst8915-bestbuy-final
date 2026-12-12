@@ -1,0 +1,31 @@
+// Business question for the store manager:
+//   "Which products and categories bring in the most revenue, and how concentrated is it?"
+// It tells the manager what to keep in stock, what to promote, and where the money comes from.
+
+// Q1. Revenue, units and share of revenue by product
+OrderLines()
+| summarize Orders = dcount(orderId), Units = sum(quantity), Revenue = round(sum(revenue), 2) by productId
+| join kind=leftouter Products on $left.productId == $right.id
+| extend SharePercent = round(100.0 * Revenue / toscalar(OrderLines() | summarize sum(revenue)), 1)
+| order by Revenue desc
+| extend Rank = row_number()
+| project Rank, Category = category, Product = name, Orders, Units, Revenue, SharePercent
+
+// Q2. Revenue by category
+OrderLines()
+| join kind=leftouter Products on $left.productId == $right.id
+| summarize Units = sum(quantity), Revenue = round(sum(revenue), 2) by Category = category
+| extend SharePercent = round(100.0 * Revenue / toscalar(OrderLines() | summarize sum(revenue)), 1)
+| order by Revenue desc
+| render piechart
+
+// Q3. Totals used to check the result against Cosmos DB (see 03-verification.md)
+LatestOrders()
+| summarize Orders = count(), FirstOrder = min(createdAt), LastOrder = max(createdAt)
+| extend Revenue = toscalar(OrderLines() | summarize round(sum(revenue), 2)),
+         Units   = toscalar(OrderLines() | summarize sum(quantity))
+
+// Q4. Fulfilment: how many orders are still waiting for an employee, and how fast completed ones were handled
+LatestOrders()
+| extend State = case(status == 2, "Complete", status == 1, "Processing", "Pending")
+| summarize Orders = count(), AvgMinutesToComplete = round(avg(datetime_diff('second', completedAt, createdAt)) / 60.0, 1) by State

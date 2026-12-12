@@ -1,0 +1,4 @@
+Before: {'orders': 503, 'units': 1514, 'revenue': 870554.86}
+After:  {'orders': 1003, 'units': 3013, 'revenue': 1753369.87}
+[PASS] new orders = seed batch: 500 vs 500
+[PASS] new revenue = seed ground truth: $882,815.01 vs $882,815.01
