@@ -9,7 +9,7 @@ and uses **Azure Service Bus**, **Azure Cosmos DB** and **Azure Data Explorer** 
 Every application component has its own **GitHub Actions** pipeline that tests it, publishes its
 image to Docker Hub and rolls it out on AKS.
 
-**Manager pitch video (up to 15 minutes):** YOUTUBE_LINK_HERE
+**Manager pitch video (up to 15 minutes):** [https://youtu.be/JFMTlDO5Q4s](https://youtu.be/JFMTlDO5Q4s)
 
 ---
 
